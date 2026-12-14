@@ -1,4 +1,9 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
+// Emberfall Tactics — Last Light at Thornwall: a turn-based tactics game on a 10x8 isometric
+// dusk battlefield. Four heroes (knight, archer, mage, cleric) face five foes across pine forest,
+// hills, ruins and a lake; terrain grants defense and hilltops extend ranged reach. Initiative
+// turn order, blue move tiles, red attack targets, crits, projectiles, damage numbers, a battle
+// log, and an AI that focuses fire and seeks cover. Single offline file, hand-written Canvas 2D.
+// Entry point (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
 // screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
@@ -19,6 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
 
+const GAME_TITLE = 'Emberfall Tactics — Last Light at Thornwall';
+console.log(`Packing ${GAME_TITLE}`);
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
