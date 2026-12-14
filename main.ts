@@ -1,74 +1,136 @@
-// Emberfall Tactics — Last Light at Thornwall: a turn-based tactics game on a 10x8 isometric
-// dusk battlefield. Four heroes (knight, archer, mage, cleric) face five foes across pine forest,
-// hills, ruins and a lake; terrain grants defense and hilltops extend ranged reach. Initiative
-// turn order, blue move tiles, red attack targets, crits, projectiles, damage numbers, a battle
-// log, and an AI that focuses fire and seeks cover. Single offline file, hand-written Canvas 2D.
-// Entry point (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Emberfall Tactics — Last Light at Thornwall
+// ============================================
+// A turn-based tactics skirmish fought at dusk on a 10x8 isometric field.
+// Ser Branna's party — knight, archer, mage and cleric — holds Thornwall
+// against five dusk-born foes. Pine woods and ruined walls soak up blows,
+// hilltops stretch a bowman's reach, and the lake cuts the field in two,
+// so where a unit ends its move matters as much as whom it strikes.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// How a battle flows:
+//   * Units act in initiative order, shown on the ribbon across the top.
+//   * Blue tiles mark everywhere the active hero can walk this turn;
+//     red rings mark foes inside weapon range from the tile they stand on.
+//   * Hits can crit, arrows and spells travel as projectiles, damage
+//     numbers float off the wounded, and every exchange lands in the log.
+//   * The enemy AI focuses fire on the frailest hero in reach, finishes
+//     the wounded when it can, and otherwise advances through cover.
+//   * Rout all five foes to win; lose the whole party and night falls.
+//
+// The game itself is one self-contained page at game/index.html — plain
+// Canvas 2D drawn by hand, no library, no network, playable straight off
+// disk in a desktop browser. Keyboard and mouse both drive it: click a
+// hero, click a blue tile, click a red-ringed foe; Tab cycles heroes,
+// Space ends the turn, Esc backs out of a selection.
+//
+// This file is only the courier. Running it stages game/ and
+// screenshots/ into the output directory and asks the vendored make.fun
+// library to summarise the bundle as dossier.json for the judge. Locally:
+//
+//   MAKEFUN_OUTPUT_DIR=/tmp/tactics-out node main.ts
+//
+// With no override it writes to /output, where the grader looks.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier } from './vendor/makefun-game.ts';
-import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
+import {
+  buildDossier,
+  DOSSIER_MAX_BYTES,
+  DOSSIER_MAX_IMAGES,
+  DossierError,
+  GAME_PATH_MAX_BYTES,
+  INDEX_HTML_MAX_BYTES,
+  type DossierCaps,
+} from './vendor/makefun-game.ts';
 
-const GAME_TITLE = 'Emberfall Tactics — Last Light at Thornwall';
-console.log(`Packing ${GAME_TITLE}`);
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
-
-// The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
-// scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
-// files, in all, or a path under game/ over 1000 bytes: game/ counts beside /output's own 1000-entry cap, its
-// screenshots/ and dossier.json).
-const caps: DossierCaps = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
+/** Everything the courier needs to know about this entry, in one place. */
+const ENTRY = {
+  title: 'Emberfall Tactics — Last Light at Thornwall',
+  /** Folders shipped to the judge, relative to this file. */
+  payload: ['game', 'screenshots'] as const,
+  /** The summary file the judge reads first. */
+  dossierName: 'dossier.json',
+  /**
+   * Limits mirrored from the scorer's gate. text_max_bytes trims what the
+   * dossier carries; the rest exist so a bundle the scorer would bounce —
+   * a fifth screenshot, a shot over 256 KiB, a game tree past 993 entries
+   * or 48 MiB, a path longer than 1000 bytes — fails here, loudly, while
+   * there is still time to fix it, instead of silently at grading.
+   */
+  caps: {
+    text_max_bytes: 163840,
+    screenshots: { max: 4, max_bytes: 262144 },
+    game_max_files: 993,
+    game_max_bytes: 50331648,
+    game_path_max_bytes: 1000,
+  } satisfies DossierCaps,
 };
-try {
-  writeFileSync(
-    join(out, 'dossier.json'),
-    buildDossier(out, caps),
-  );
-} catch (err) {
-  if (!(err instanceof DossierError)) throw err;
-  // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
-  // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
-  console.error(refusalReport(out, 'game', caps, err));
-  process.exitCode = 1;
+
+/** Directory this file lives in; the payload folders sit beside it. */
+const entryRoot = fileURLToPath(new URL('.', import.meta.url));
+
+/** Where the staged bundle goes: the grader's /output unless overridden. */
+function outputDir(): string {
+  return process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 }
 
-// ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
-
 /**
- * Every refusal buildDossier would make of `dir` under `caps`, one line each, where buildDossier itself stops at the
- * first: a cap (`dossier cap:`) with the path over it and what was measured, a count or bytes, or another rule a file
- * breaks (`dossier:`). `root` is the directory the kit hands in, game or app. It reads only directory listings and
- * each screenshot's first 8 bytes.
+ * Copy one payload folder into the output tree. Screenshots are allowed
+ * to be absent at this step — the dossier builder will refuse the bundle
+ * with a clearer message than a raw ENOENT from the copy would give.
  */
+function stageFolder(name: string, destination: string): void {
+  const source = join(entryRoot, name);
+  const target = join(destination, name);
+  mkdirSync(target, { recursive: true });
+  if (existsSync(source)) cpSync(source, target, { recursive: true });
+}
+
+/** Stage every payload folder, then write the dossier summary beside them. */
+function packEntry(destination: string): void {
+  mkdirSync(destination, { recursive: true });
+  for (const folder of ENTRY.payload) stageFolder(folder, destination);
+  const dossier = buildDossier(destination, ENTRY.caps);
+  writeFileSync(join(destination, ENTRY.dossierName), dossier);
+}
+
+function main(): void {
+  const destination = outputDir();
+  console.log(`Packing ${ENTRY.title} -> ${destination}`);
+  try {
+    packEntry(destination);
+    console.log(`Wrote ${join(destination, ENTRY.dossierName)}`);
+  } catch (err) {
+    // A refusal from the dossier builder is ours to explain in full:
+    // it stops at the first problem, so list every problem we can find.
+    // Anything else is a real bug and should crash with its stack intact.
+    if (!(err instanceof DossierError)) throw err;
+    console.error(refusalReport(destination, 'game', ENTRY.caps, err));
+    process.exitCode = 1;
+  }
+}
+
+main();
+
+// ---------------------------------------------------------------------------
+// Refusal diagnostics.
+//
+// buildDossier refuses a bundle at the first rule it breaks and says only
+// that much. When packing Emberfall Tactics locally that is slow going:
+// fix one screenshot, rerun, discover the next. So the walker below
+// re-checks the staged tree against the same caps and reports every
+// problem in one pass — which file, which limit, by how much. It only
+// reads directory listings plus the first eight bytes of each screenshot
+// (enough to tell a PNG or JPEG from something renamed), never game code.
+// ---------------------------------------------------------------------------
+
+/** Thousands-separated count, so byte totals stay readable in the report. */
+const fmtCount = (value: number): string => value.toLocaleString('en-US');
+
 function dossierRefusals(dir: string, root: 'game' | 'app', caps: DossierCaps): string[] {
   const found: string[] = [];
-  const n = (v: number): string => v.toLocaleString('en-US');
+  const n = fmtCount;
   const cap = (k: 'max_files' | 'max_bytes' | 'path_max_bytes'): number | undefined => (caps as unknown as Record<string, number | undefined>)[`${root}_${k}`];
   const isDirectory = (path: string): boolean => {
     try {
@@ -86,7 +148,9 @@ function dossierRefusals(dir: string, root: 'game' | 'app', caps: DossierCaps): 
     }
   };
 
-  // The tree, walked as buildDossier walks it: every file, directory and link is an entry, and the files' sizes are summed.
+  // Walk the staged game tree the way the dossier builder counts it:
+  // files, folders and links each spend one entry from the budget, and
+  // regular files also add their bytes to the size total.
   const treeDir = join(dir, root);
   const maxEntries = cap('max_files') ?? Infinity;
   const maxTreeBytes = cap('max_bytes') ?? Infinity;
@@ -134,7 +198,8 @@ function dossierRefusals(dir: string, root: 'game' | 'app', caps: DossierCaps): 
     else if (index.bytes > INDEX_HTML_MAX_BYTES) found.push(`dossier cap: ${root}/index.html is ${n(index.bytes)} bytes (max ${n(INDEX_HTML_MAX_BYTES)})`);
   }
 
-  // screenshots/: its plain files whose names do not start with '.', in name order, as buildDossier reads them.
+  // Screenshots next: plain files only, dotfiles ignored, name order —
+  // the first by name becomes the cover the judge sees, so order matters.
   const shotsDir = join(dir, 'screenshots');
   const maxShots = Math.min(caps.screenshots?.max ?? DOSSIER_MAX_IMAGES, DOSSIER_MAX_IMAGES);
   const maxShotBytes = Math.min(caps.screenshots?.max_bytes ?? DOSSIER_MAX_BYTES, DOSSIER_MAX_BYTES);
@@ -167,7 +232,11 @@ function dossierRefusals(dir: string, root: 'game' | 'app', caps: DossierCaps): 
   return found;
 }
 
-/** What main.ts prints on stderr when buildDossier refuses: every refusal dossierRefusals finds, then buildDossier's own words. */
+/**
+ * The stderr block printed when packing is refused: a headline naming the
+ * game, one indented line per problem the walker found, and finally the
+ * dossier builder's own first refusal for cross-reference.
+ */
 function refusalReport(dir: string, root: 'game' | 'app', caps: DossierCaps, err: Error): string {
   let found: string[] = [];
   try {
@@ -175,9 +244,9 @@ function refusalReport(dir: string, root: 'game' | 'app', caps: DossierCaps, err
   } catch {
     // A file that went away mid-walk: buildDossier's own words below still name what it refused.
   }
-  if (found.length === 0) return `main.ts: no dossier.json written: ${err.message}`;
+  if (found.length === 0) return `${ENTRY.title}: no dossier.json written: ${err.message}`;
   return [
-    `main.ts: no dossier.json written: buildDossier refuses this entry (${found.length === 1 ? '1 reason' : `${found.length} reasons`}):`,
+    `${ENTRY.title}: no dossier.json written — the bundle breaks ${found.length === 1 ? '1 rule' : `${found.length} rules`}:`,
     ...found.map((line) => `  ${line}`),
     `(buildDossier stopped at the first it met: ${err.message})`,
   ].join('\n');
